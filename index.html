@@ -1,0 +1,540 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>EPS Basket - Analyse Avancée</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body {
+            touch-action: none;
+            overscroll-behavior: none;
+            background-color: #0f172a;
+        }
+        .log-container {
+            max-height: 180px;
+            overflow-y: auto;
+        }
+        .recup-dot {
+            position: absolute;
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            transform: translate(-50%, -50%);
+            pointer-events: none;
+            z-index: 40;
+        }
+        .dot-success { background-color: #22c55e; box-shadow: 0 0 8px #22c55e; }
+        .dot-miss { background-color: #eab308; box-shadow: 0 0 8px #eab308; }
+        .dot-loss { background-color: #ef4444; box-shadow: 0 0 8px #ef4444; }
+        
+        .btn-active {
+            background-color: #f97316 !important;
+            border: 2px solid white;
+        }
+        .hidden { display: none !important; }
+        
+        /* Animation pour le replay */
+        @keyframes drawPath {
+            from { stroke-dashoffset: 1000; }
+            to { stroke-dashoffset: 0; }
+        }
+    </style>
+</head>
+<body class="text-white font-sans min-h-screen flex flex-col">
+
+    <!-- BOUTON PAUSE -->
+    <button id="pauseBtn" class="hidden bg-blue-600 hover:bg-blue-500 px-6 py-3 rounded-full font-black text-sm uppercase active:scale-95 transition-all flex items-center gap-2 shadow-lg fixed top-2 left-1/2 -translate-x-1/2 z-[999]">
+        <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16"></rect><rect x="14" y="4" width="4" height="16"></rect></svg>
+        Pause
+    </button>
+
+    <!-- ÉCRAN DE CONFIGURATION -->
+    <div id="setupScreen" class="fixed inset-0 bg-slate-900 z-[200] flex flex-col items-center justify-center p-6 text-center">
+        <div class="mb-8">
+            <div class="inline-block bg-orange-600 p-5 rounded-full mb-4 shadow-xl">
+                <svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2.5"><circle cx="12" cy="12" r="10"></circle><path d="M12 2a14.5 14.5 0 0 0 0 20"></path><path d="M2 12a14.5 14.5 0 0 0 20 0"></path></svg>
+            </div>
+            <h1 class="text-4xl font-black text-orange-500 italic uppercase">Basket EPS</h1>
+            <p class="text-slate-400 text-xs font-bold mt-2 uppercase tracking-widest">Version Analyse & Replay</p>
+        </div>
+
+        <div class="bg-slate-800 p-6 rounded-3xl border border-slate-700 shadow-2xl w-full max-w-md">
+            <h2 class="text-lg font-bold mb-3 text-orange-400 italic">Temps du match</h2>
+            <div class="grid grid-cols-4 gap-2 mb-6">
+                <button onclick="setDuration(5)" class="dur-btn bg-slate-700 p-2 rounded-lg font-bold text-xs">5'</button>
+                <button onclick="setDuration(8)" class="dur-btn bg-slate-700 p-2 rounded-lg font-bold text-xs">8'</button>
+                <button onclick="setDuration(10)" class="dur-btn btn-active p-2 rounded-lg font-bold text-xs">10'</button>
+                <button onclick="setDuration(12)" class="dur-btn bg-slate-700 p-2 rounded-lg font-bold text-xs">12'</button>
+            </div>
+
+            <h2 class="text-lg font-bold mb-3 text-orange-400 italic text-left">Joueurs (séparés par une virgule)</h2>
+            <textarea id="playerNamesInput" class="w-full bg-slate-900 border border-slate-700 rounded-xl p-3 text-sm mb-6 outline-none focus:ring-2 focus:ring-orange-500 text-white" rows="2" placeholder="Léo, Sarah, Tom..."></textarea>
+            
+            <button onclick="initMatch()" class="w-full bg-orange-600 py-4 rounded-2xl font-black text-xl shadow-lg active:scale-95 transition-all">
+                LANCER LE MATCH
+            </button>
+        </div>
+    </div>
+
+    <!-- ZONE DE JEU -->
+    <header id="gameHeader" class="hidden p-3 bg-slate-800 border-b border-slate-700 flex justify-between items-center relative z-[100]">
+        <div class="flex items-center gap-4">
+            <div id="gameTimer" class="bg-black px-4 py-2 rounded-xl font-mono text-3xl text-red-500 border border-red-900/50">10:00</div>
+            <div class="bg-slate-900 px-4 py-2 rounded-xl border border-slate-700 flex flex-col items-center">
+                <span class="text-[10px] text-slate-400 uppercase font-bold tracking-tighter">Score</span>
+                <span id="liveScore" class="text-2xl font-black text-green-500 leading-none">0</span>
+            </div>
+        </div>
+    </header>
+
+    <main id="gameMain" class="hidden flex-grow flex flex-col items-center p-2 gap-3 overflow-hidden">
+        <!-- TERRAIN -->
+        <div id="courtContainer" class="w-full max-w-5xl bg-[#fde68a] rounded-xl shadow-2xl overflow-hidden relative aspect-[28/15] border-4 border-slate-800">
+            <svg id="courtBg" viewBox="0 0 280 150" class="w-full h-full absolute inset-0 pointer-events-none" xmlns="http://www.w3.org/2000/svg">
+                <rect width="280" height="150" fill="#fde68a" />
+                <line x1="140" y1="0" x2="140" y2="150" stroke="#1e293b" stroke-width="2" />
+                <circle cx="140" cy="75" r="20" fill="none" stroke="#1e293b" stroke-width="2" />
+                <rect x="0" y="55" width="40" height="40" fill="none" stroke="#1e293b" stroke-width="2" />
+                <path d="M 0 15 L 30 15 Q 110 75 30 135 L 0 135" fill="none" stroke="#1e293b" stroke-width="2" />
+                <rect x="240" y="55" width="40" height="40" fill="none" stroke="#1e293b" stroke-width="2" />
+                <path d="M 280 15 L 250 15 Q 170 75 250 135 L 280 135" fill="none" stroke="#1e293b" stroke-width="2" />
+            </svg>
+            <canvas id="drawCanvas" class="absolute inset-0 z-20 w-full h-full cursor-crosshair"></canvas>
+            <!-- Calque pour les marqueurs et replays -->
+            <div id="markerLayer" class="absolute inset-0 z-30 pointer-events-none"></div>
+        </div>
+
+        <div id="statsSection" class="w-full max-w-5xl bg-slate-800 rounded-2xl p-4 border border-slate-700 flex-grow overflow-hidden flex flex-col">
+            <h2 class="text-xs font-bold text-slate-500 mb-2 uppercase tracking-widest">Live Actions</h2>
+            <div id="actionLog" class="log-container space-y-2 flex-grow">
+                <div class="text-slate-500 italic text-center py-6 text-sm">Tracez la trajectoire du ballon...</div>
+            </div>
+        </div>
+    </main>
+
+    <!-- MODAL CHOIX ACTION -->
+    <div id="resultModal" class="fixed inset-0 bg-black/95 z-[1000] flex items-center justify-center hidden p-4">
+        <div class="bg-slate-800 p-6 rounded-3xl w-full max-w-sm border border-slate-700">
+            <div id="modalStep1">
+                <h3 class="text-center text-lg font-bold mb-4 text-orange-400 uppercase italic">Joueur concerné ?</h3>
+                <div id="playerSelectionGrid" class="grid grid-cols-2 gap-2 max-h-60 overflow-y-auto"></div>
+            </div>
+            <div id="modalStep2" class="hidden">
+                <h3 id="selectedPlayerLabel" class="text-center text-xl font-black mb-6 text-blue-400 uppercase italic"></h3>
+                <div class="flex flex-col gap-3">
+                    <button onclick="saveAction('Tir Marqué')" class="bg-green-600 py-5 rounded-2xl font-bold uppercase active:scale-95">🏀 Marqué</button>
+                    <button onclick="saveAction('Tir Manqué')" class="bg-yellow-600 py-5 rounded-2xl font-bold uppercase active:scale-95">⭕ Manqué</button>
+                    <button onclick="saveAction('Perte de balle')" class="bg-red-600 py-5 rounded-2xl font-bold uppercase active:scale-95">⚠️ Perte</button>
+                </div>
+            </div>
+            <button onclick="cancelAction()" class="w-full mt-6 text-slate-500 text-xs font-bold uppercase font-bold">Annuler</button>
+        </div>
+    </div>
+
+    <!-- SYNTHÈSE FINALE -->
+    <div id="finishOverlay" class="fixed inset-0 bg-slate-900 z-[1100] flex flex-col hidden p-4 overflow-y-auto">
+        <div class="max-w-2xl mx-auto w-full py-8">
+            <h2 class="text-4xl font-black text-orange-500 italic uppercase mb-8 text-center">BILAN DU MATCH</h2>
+            
+            <!-- Statistiques Globales Interactives -->
+            <div class="grid grid-cols-2 md:grid-cols-4 gap-3 mb-8">
+                <button onclick="showGlobalMarkers('Tir Marqué')" class="bg-slate-800 p-4 rounded-3xl border-2 border-green-500/50 hover:bg-slate-700 transition-colors">
+                    <div id="finalGoals" class="text-3xl font-black text-green-500">0</div>
+                    <div class="text-[10px] uppercase font-bold text-slate-400">Paniers (Voir)</div>
+                </button>
+                <button onclick="showPlayerStats()" class="bg-slate-800 p-4 rounded-3xl border-2 border-blue-500/50 hover:bg-slate-700 transition-colors">
+                    <div id="finalSuccess" class="text-3xl font-black text-blue-400">0%</div>
+                    <div class="text-[10px] uppercase font-bold text-slate-400">Réussite (Détail)</div>
+                </button>
+                <button onclick="showGlobalMarkers('Tir Manqué')" class="bg-slate-800 p-4 rounded-3xl border-2 border-yellow-500/50 hover:bg-slate-700 transition-colors">
+                    <div id="finalMissed" class="text-3xl font-black text-yellow-500">0</div>
+                    <div class="text-[10px] uppercase font-bold text-slate-400">Échecs (Voir)</div>
+                </button>
+                <button onclick="showPlayerLosses()" class="bg-slate-800 p-4 rounded-3xl border-2 border-red-500/50 hover:bg-slate-700 transition-colors">
+                    <div id="finalLosses" class="text-3xl font-black text-red-500">0</div>
+                    <div class="text-[10px] uppercase font-bold text-slate-400">Pertes (Détail)</div>
+                </button>
+            </div>
+
+            <!-- Liste des Actions avec Replay -->
+            <div class="bg-slate-800 rounded-3xl p-6 border border-slate-700 shadow-xl mb-8">
+                <h3 class="text-xl font-bold text-orange-400 mb-4 italic uppercase">Fil du match & Replays</h3>
+                <div id="finalActionList" class="space-y-3">
+                    <!-- Rempli par JS -->
+                </div>
+            </div>
+
+            <button onclick="location.reload()" class="w-full bg-orange-600 py-5 rounded-2xl font-black uppercase text-xl shadow-lg active:scale-95 transition-all mb-12">
+                RECOMMENCER
+            </button>
+        </div>
+    </div>
+
+    <!-- MODAL DÉTAILS JOUEURS -->
+    <div id="detailModal" class="fixed inset-0 bg-black/90 z-[1200] hidden flex items-center justify-center p-4">
+        <div class="bg-slate-800 p-6 rounded-3xl w-full max-w-md border border-slate-600">
+            <h3 id="detailTitle" class="text-2xl font-black text-blue-400 uppercase italic mb-6 text-center"></h3>
+            <div id="detailContent" class="space-y-3 max-h-80 overflow-y-auto"></div>
+            <button onclick="document.getElementById('detailModal').classList.add('hidden')" class="w-full mt-6 bg-slate-700 py-3 rounded-xl font-bold uppercase">Fermer</button>
+        </div>
+    </div>
+
+    <!-- MODAL PAUSE MENU -->
+    <div id="pauseMenu" class="fixed inset-0 bg-slate-900/90 z-[1001] flex items-center justify-center hidden p-6">
+        <div class="bg-slate-800 border-2 border-blue-500 p-8 rounded-[2rem] w-full max-w-sm shadow-2xl flex flex-col gap-4">
+            <h2 class="text-2xl font-black text-blue-400 uppercase italic text-center mb-4 text-blue-500">Match en Pause</h2>
+            <button onclick="resumeMatch()" class="w-full bg-green-600 py-5 rounded-2xl font-black uppercase text-lg">Reprendre</button>
+            <button onclick="forceEndGame()" class="w-full bg-red-600/20 border border-red-600 text-red-500 py-4 rounded-2xl font-black uppercase text-sm">Arrêter le match</button>
+        </div>
+    </div>
+
+    <script>
+        let matchTime = 10 * 60;
+        let initialTime = 10 * 60;
+        let timerInterval = null;
+        let isPaused = false;
+        let actions = [];
+        let playerList = [];
+        let currentPath = [];
+        let activePlayer = "";
+        let isDrawing = false;
+        let score = 0;
+
+        const canvas = document.getElementById('drawCanvas');
+        const ctx = canvas.getContext('2d');
+        const markerLayer = document.getElementById('markerLayer');
+
+        // Configuration
+        window.setDuration = (mins) => {
+            matchTime = mins * 60;
+            initialTime = mins * 60;
+            document.querySelectorAll('.dur-btn').forEach(b => b.classList.remove('btn-active'));
+            event.currentTarget.classList.add('btn-active');
+            updateTimerDisplay();
+        };
+
+        function updateTimerDisplay() {
+            const m = Math.floor(matchTime / 60);
+            const s = matchTime % 60;
+            document.getElementById('gameTimer').innerText = `${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
+        }
+
+        window.initMatch = () => {
+            const inputVal = document.getElementById('playerNamesInput').value;
+            playerList = inputVal.split(',').map(n => n.trim()).filter(n => n.length > 0);
+            if(playerList.length === 0) playerList = ["Équipe"];
+
+            document.getElementById('setupScreen').classList.add('hidden');
+            document.getElementById('gameHeader').classList.remove('hidden');
+            document.getElementById('gameMain').classList.remove('hidden');
+            document.getElementById('pauseBtn').classList.remove('hidden');
+
+            const grid = document.getElementById('playerSelectionGrid');
+            grid.innerHTML = '';
+            playerList.forEach(name => {
+                const b = document.createElement('button');
+                b.className = "bg-slate-700 p-4 rounded-xl text-sm font-bold active:bg-orange-500 transition-colors";
+                b.innerText = name;
+                b.onclick = () => {
+                    activePlayer = name;
+                    document.getElementById('selectedPlayerLabel').innerText = name;
+                    document.getElementById('modalStep1').classList.add('hidden');
+                    document.getElementById('modalStep2').classList.remove('hidden');
+                };
+                grid.appendChild(b);
+            });
+
+            setTimeout(resizeCanvas, 100);
+            startTimer();
+        };
+
+        function startTimer() {
+            timerInterval = setInterval(() => {
+                if (!isPaused && matchTime > 0) {
+                    matchTime--;
+                    updateTimerDisplay();
+                } else if (matchTime <= 0) {
+                    forceEndGame();
+                }
+            }, 1000);
+        }
+
+        window.resumeMatch = () => {
+            isPaused = false;
+            document.getElementById('pauseMenu').classList.add('hidden');
+        };
+
+        document.getElementById('pauseBtn').onclick = () => {
+            isPaused = true;
+            document.getElementById('pauseMenu').classList.remove('hidden');
+        };
+
+        // Fin de match et Synthèse
+        window.forceEndGame = () => {
+            clearInterval(timerInterval);
+            isPaused = true;
+            
+            const goals = actions.filter(a => a.result === 'Tir Marqué').length;
+            const missed = actions.filter(a => a.result === 'Tir Manqué').length;
+            const losses = actions.filter(a => a.result === 'Perte de balle').length;
+            const totalTries = goals + missed;
+            const successRate = totalTries > 0 ? Math.round((goals / totalTries) * 100) : 0;
+            
+            document.getElementById('finalGoals').innerText = goals;
+            document.getElementById('finalSuccess').innerText = successRate + "%";
+            document.getElementById('finalMissed').innerText = missed;
+            document.getElementById('finalLosses').innerText = losses;
+
+            const actionList = document.getElementById('finalActionList');
+            actionList.innerHTML = '';
+            
+            actions.forEach((a, index) => {
+                const div = document.createElement('div');
+                div.className = "flex items-center justify-between p-4 bg-slate-900 rounded-2xl border border-slate-700";
+                
+                let colorClass = "text-white";
+                if(a.result === 'Tir Marqué') colorClass = "text-green-500";
+                if(a.result === 'Tir Manqué') colorClass = "text-yellow-500";
+                if(a.result === 'Perte de balle') colorClass = "text-red-500";
+
+                div.innerHTML = `
+                    <div class="flex flex-col">
+                        <span class="text-[10px] text-slate-500 font-bold uppercase">${a.time}</span>
+                        <span class="font-black text-lg ${colorClass}">${a.player}</span>
+                        <span class="text-xs text-slate-400 italic">${a.result}</span>
+                    </div>
+                    <button onclick="playReplay(${index})" class="bg-blue-600 hover:bg-blue-500 px-4 py-2 rounded-xl text-xs font-black uppercase flex items-center gap-2">
+                        <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg> Replay
+                    </button>
+                `;
+                actionList.appendChild(div);
+            });
+
+            document.getElementById('finishOverlay').classList.remove('hidden');
+            document.getElementById('pauseMenu').classList.add('hidden');
+        };
+
+        // --- Fonctions Détails ---
+        window.showPlayerStats = () => {
+            const modal = document.getElementById('detailModal');
+            const content = document.getElementById('detailContent');
+            document.getElementById('detailTitle').innerText = "Réussite au Tir";
+            content.innerHTML = '';
+            
+            playerList.forEach(p => {
+                const pActions = actions.filter(a => a.player === p);
+                const pGoals = pActions.filter(a => a.result === 'Tir Marqué').length;
+                const pMiss = pActions.filter(a => a.result === 'Tir Manqué').length;
+                const total = pGoals + pMiss;
+                const rate = total > 0 ? Math.round((pGoals / total) * 100) : 0;
+                
+                const div = document.createElement('div');
+                div.className = "bg-slate-900 p-4 rounded-2xl flex justify-between items-center";
+                div.innerHTML = `
+                    <span class="font-bold text-lg text-white">${p}</span>
+                    <div class="text-right">
+                        <div class="text-blue-400 font-black text-xl">${rate}%</div>
+                        <div class="text-[10px] text-slate-500 uppercase">${pGoals} réussi / ${total} tentés</div>
+                    </div>
+                `;
+                content.appendChild(div);
+            });
+            modal.classList.remove('hidden');
+        };
+
+        window.showPlayerLosses = () => {
+            const modal = document.getElementById('detailModal');
+            const content = document.getElementById('detailContent');
+            document.getElementById('detailTitle').innerText = "Pertes de Balle";
+            content.innerHTML = '';
+            
+            playerList.forEach(p => {
+                const pLosses = actions.filter(a => a.player === p && a.result === 'Perte de balle').length;
+                const div = document.createElement('div');
+                div.className = "bg-slate-900 p-4 rounded-2xl flex justify-between items-center";
+                div.innerHTML = `
+                    <span class="font-bold text-lg text-white">${p}</span>
+                    <span class="text-red-500 font-black text-2xl">${pLosses}</span>
+                `;
+                content.appendChild(div);
+            });
+            modal.classList.remove('hidden');
+        };
+
+        window.showGlobalMarkers = (typeFilter) => {
+            // Cette fonction ferme la synthèse et affiche les points sur le terrain
+            document.getElementById('finishOverlay').classList.add('hidden');
+            markerLayer.innerHTML = '';
+            
+            actions.forEach(a => {
+                if(a.result === typeFilter) {
+                    const startPos = a.path[0];
+                    const dot = document.createElement('div');
+                    let color = "dot-success";
+                    if(typeFilter === 'Tir Manqué') color = "dot-miss";
+                    if(typeFilter === 'Perte de balle') color = "dot-loss";
+                    
+                    dot.className = `recup-dot ${color}`;
+                    dot.style.left = `${startPos.x}px`;
+                    dot.style.top = `${startPos.y}px`;
+                    markerLayer.appendChild(dot);
+                }
+            });
+            
+            // On affiche un bouton pour revenir à la synthèse
+            const backBtn = document.createElement('button');
+            backBtn.id = "backToSynth";
+            backBtn.className = "fixed bottom-10 left-1/2 -translate-x-1/2 bg-orange-600 px-8 py-4 rounded-2xl font-black shadow-2xl z-[2000]";
+            backBtn.innerText = "REVENIR AU BILAN";
+            backBtn.onclick = () => {
+                document.getElementById('finishOverlay').classList.remove('hidden');
+                markerLayer.innerHTML = '';
+                backBtn.remove();
+            };
+            document.body.appendChild(backBtn);
+        };
+
+        // --- Replay Logic ---
+        window.playReplay = (actionIndex) => {
+            const action = actions[actionIndex];
+            document.getElementById('finishOverlay').classList.add('hidden');
+            markerLayer.innerHTML = '';
+            
+            // Créer un SVG temporaire pour l'animation
+            const r = canvas.getBoundingClientRect();
+            const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+            svg.setAttribute("viewBox", `0 0 ${r.width} ${r.height}`);
+            svg.classList.add("absolute", "inset-0", "z-[50]", "pointer-events-none");
+            
+            const pathData = action.path.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x} ${p.y}`).join(' ');
+            const pathEl = document.createElementNS("http://www.w3.org/2000/svg", "path");
+            pathEl.setAttribute("d", pathData);
+            pathEl.setAttribute("stroke", "#3b82f6");
+            pathEl.setAttribute("stroke-width", "5");
+            pathEl.setAttribute("fill", "none");
+            pathEl.setAttribute("stroke-linecap", "round");
+            pathEl.setAttribute("stroke-dasharray", "1000");
+            pathEl.setAttribute("stroke-dashoffset", "1000");
+            pathEl.style.animation = "drawPath 1.5s ease-out forwards";
+            
+            svg.appendChild(pathEl);
+            markerLayer.appendChild(svg);
+            
+            // Infos Replay
+            const info = document.createElement('div');
+            info.className = "fixed top-20 left-1/2 -translate-x-1/2 bg-blue-600 px-6 py-3 rounded-2xl text-center shadow-2xl z-[60]";
+            info.innerHTML = `<div class="text-[10px] uppercase opacity-80">Replay de l'action à ${action.time}</div><div class="font-black text-lg">${action.player} : ${action.result}</div>`;
+            markerLayer.appendChild(info);
+
+            setTimeout(() => {
+                const backBtn = document.createElement('button');
+                backBtn.className = "fixed bottom-10 left-1/2 -translate-x-1/2 bg-orange-600 px-8 py-4 rounded-2xl font-black shadow-2xl z-[2000]";
+                backBtn.innerText = "FERMER LE REPLAY";
+                backBtn.onclick = () => {
+                    document.getElementById('finishOverlay').classList.remove('hidden');
+                    markerLayer.innerHTML = '';
+                    backBtn.remove();
+                };
+                markerLayer.appendChild(backBtn);
+            }, 1000);
+        };
+
+        // --- DESSIN (Core) ---
+        function resizeCanvas() {
+            const r = canvas.getBoundingClientRect();
+            canvas.width = r.width;
+            canvas.height = r.height;
+            initCtx();
+        }
+
+        function initCtx() {
+            ctx.strokeStyle = '#3b82f6';
+            ctx.lineWidth = 5;
+            ctx.lineJoin = 'round';
+            ctx.lineCap = 'round';
+            ctx.setLineDash([8, 8]);
+        }
+
+        const getXY = (e) => {
+            const r = canvas.getBoundingClientRect();
+            const cx = (e.touches ? e.touches[0].clientX : e.clientX);
+            const cy = (e.touches ? e.touches[0].clientY : e.clientY);
+            return { x: cx - r.left, y: cy - r.top };
+        };
+
+        canvas.addEventListener('mousedown', startDraw);
+        canvas.addEventListener('touchstart', (e) => { e.preventDefault(); startDraw(e); });
+        window.addEventListener('mousemove', handleDraw);
+        window.addEventListener('touchmove', handleDraw);
+        window.addEventListener('mouseup', endDraw);
+        window.addEventListener('touchend', endDraw);
+
+        function startDraw(e) {
+            if(isPaused || document.getElementById('finishOverlay').offsetParent) return;
+            isDrawing = true;
+            currentPath = [];
+            const pos = getXY(e);
+            ctx.beginPath();
+            ctx.moveTo(pos.x, pos.y);
+            currentPath.push(pos);
+            
+            // Petit point de départ
+            markerLayer.innerHTML = `<div class="recup-dot dot-loss" style="left:${pos.x}px;top:${pos.y}px"></div>`;
+        }
+
+        function handleDraw(e) {
+            if(!isDrawing) return;
+            const pos = getXY(e);
+            ctx.lineTo(pos.x, pos.y);
+            ctx.stroke();
+            currentPath.push(pos);
+        }
+
+        function endDraw() {
+            if(!isDrawing) return;
+            isDrawing = false;
+            document.getElementById('modalStep1').classList.remove('hidden');
+            document.getElementById('modalStep2').classList.add('hidden');
+            document.getElementById('resultModal').classList.remove('hidden');
+        }
+
+        window.saveAction = (res) => {
+            const currentTime = document.getElementById('gameTimer').innerText;
+            if(res === 'Tir Marqué') {
+                score++;
+                document.getElementById('liveScore').innerText = score;
+            }
+            
+            // On sauvegarde tout le chemin pour le replay
+            actions.push({ 
+                player: activePlayer, 
+                result: res, 
+                time: currentTime, 
+                path: [...currentPath] 
+            });
+            
+            updateLog(activePlayer, res, currentTime);
+            clearBoard();
+            document.getElementById('resultModal').classList.add('hidden');
+        };
+
+        function updateLog(p, r, t) {
+            const log = document.getElementById('actionLog');
+            if(log.innerText.includes('Tracez')) log.innerHTML = '';
+            const div = document.createElement('div');
+            div.className = "p-3 rounded-xl bg-slate-700/40 border-l-4 border-blue-500 flex justify-between items-center text-sm mb-2";
+            div.innerHTML = `<div><span class="text-[10px] opacity-50 mr-2">${t}</span><strong>${p}</strong></div> <span>${r}</span>`;
+            log.prepend(div);
+        }
+
+        function clearBoard() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            markerLayer.innerHTML = '';
+        }
+
+        window.cancelAction = () => { clearBoard(); document.getElementById('resultModal').classList.add('hidden'); };
+        window.addEventListener('resize', resizeCanvas);
+    </script>
+</body>
+</html>
